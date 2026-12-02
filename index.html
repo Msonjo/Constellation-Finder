@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Constellation Finder</title>
+<style>
+:root{color-scheme:dark;--bg:#05070d;--fg:#e8eefc;--dim:#8fa0c4;--acc:#ffc857;--line:#5ad1ff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#v,#c{position:absolute;inset:0;width:100%;height:100%}
+#v{object-fit:cover;opacity:.9}
+#hud{position:absolute;left:0;right:0;top:env(safe-area-inset-top,0px);padding:14px;text-align:center;pointer-events:none;text-shadow:0 1px 8px #000}
+#name{font-size:30px;font-weight:700;letter-spacing:.5px;color:var(--acc)}
+#sub{font-size:13px;color:var(--fg);margin-top:2px}
+#bar{position:absolute;left:0;right:0;bottom:env(safe-area-inset-bottom,0px);padding:12px 18px;display:flex;gap:10px;align-items:center;font-size:12px;color:var(--dim);background:linear-gradient(transparent,#000a)}
+#bar input{flex:1}
+#st{position:absolute;left:0;right:0;bottom:calc(52px + env(safe-area-inset-bottom,0px));text-align:center;font-size:12px;color:var(--dim);padding:0 16px;text-shadow:0 1px 6px #000}
+#go{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(circle at 50% 30%,#14213d,var(--bg));text-align:center;padding:24px;z-index:5}
+#go h1{margin:0;font-size:28px}
+#go p{margin:0;max-width:320px;color:var(--dim);line-height:1.45;font-size:15px}
+#go button{font-size:17px;font-weight:600;padding:14px 28px;border:0;border-radius:999px;background:var(--acc);color:#1a1200}
+</style></head><body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+<div id="hud"><div id="name">Point at the sky</div><div id="sub"></div></div>
+<div id="st"></div>
+<button id="cam" style="display:none;position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(160px + env(safe-area-inset-bottom,0px));font-size:15px;font-weight:600;padding:10px 20px;border:0;border-radius:999px;background:#ffc857;color:#1a1200">Retry camera</button>
+<div id="bar"><span>Zoom</span><input id="fov" type="range" min="30" max="90" value="60"><span id="fv">60°</span></div>
+<div id="go"><div style="font-size:44px">🔭</div><h1>Constellation Finder</h1>
+<p>Hold your phone upright and aim at the night sky. It uses your camera, compass and location to name the constellation you’re pointing at.</p>
+<button id="start">Start</button></div>
+<script>
+const D=Math.PI/180;
+// [name, stars [RAh, Dec°], lines [i,j]]
+const C=[
+["Orion",[[5.92,7.41],[5.42,6.35],[5.53,-.3],[5.6,-1.2],[5.68,-1.94],[5.8,-9.67],[5.24,-8.2]],[[0,1],[0,4],[1,2],[2,3],[3,4],[4,5],[2,6]]],
+["Ursa Major",[[11.06,61.75],[11.03,56.38],[11.9,53.69],[12.26,57.03],[12.9,55.96],[13.4,54.93],[13.79,49.31]],[[0,1],[1,2],[2,3],[3,0],[3,4],[4,5],[5,6]]],
+["Ursa Minor",[[2.53,89.26],[17.54,86.59],[16.77,82.04],[15.73,77.79],[16.29,75.76],[15.34,71.83],[14.85,74.16]],[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,3]]],
+["Cassiopeia",[[.15,59.15],[.68,56.54],[.94,60.72],[1.43,60.24],[1.91,63.67]],[[0,1],[1,2],[2,3],[3,4]]],
+["Cygnus",[[20.69,45.28],[20.37,40.26],[19.51,27.96],[20.77,33.97],[19.75,45.13]],[[0,1],[1,2],[4,1],[1,3]]],
+["Lyra",[[18.62,38.78],[18.74,37.6],[18.83,33.36],[18.98,32.69],[18.91,36.9]],[[0,1],[1,2],[2,3],[3,4],[4,1]]],
+["Aquila",[[19.85,8.87],[19.77,10.61],[19.92,6.41],[19.43,3.11],[19.09,13.86]],[[1,0],[0,2],[0,3],[1,4]]],
+["Scorpius",[[16.09,-19.81],[16.01,-22.62],[16.35,-25.59],[16.49,-26.43],[16.6,-28.22],[16.84,-34.29],[16.9,-42.36],[17.2,-43.24],[17.62,-43],[17.79,-40.13],[17.56,-37.1]],[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[8,9],[9,10]]],
+["Crux (Southern Cross)",[[12.44,-63.1],[12.52,-57.11],[12.8,-59.69],[12.25,-58.75]],[[0,1],[2,3]]],
+["Centaurus",[[14.66,-60.83],[14.06,-60.37],[14.11,-36.37],[13.66,-53.47]],[[0,1],[1,3],[3,2]]],
+["Canis Major",[[6.75,-16.72],[6.38,-17.96],[7.14,-26.39],[6.98,-28.97],[7.4,-29.3],[7.05,-23.83]],[[0,1],[0,5],[5,2],[2,3],[2,4]]],
+["Canis Minor",[[7.66,5.22],[7.45,8.29]],[[0,1]]],
+["Taurus",[[4.6,16.51],[5.44,28.61],[5.63,21.14],[4.33,15.63],[4.48,15.87],[4.48,19.18]],[[3,4],[4,5],[4,0],[5,1],[0,2]]],
+["Gemini",[[7.58,31.89],[7.76,28.03],[6.63,16.4],[6.38,22.51],[6.73,25.13],[7.34,21.98]],[[0,4],[4,3],[1,5],[5,2]]],
+["Leo",[[10.14,11.97],[11.82,14.57],[10.33,19.84],[11.24,20.52],[11.24,15.43],[10.12,16.76],[10.28,23.77],[9.88,26.01]],[[0,5],[5,2],[2,6],[6,7],[2,3],[3,1],[1,4],[4,0]]],
+["Andromeda",[[.14,29.09],[1.16,35.62],[2.07,42.33]],[[0,1],[1,2]]],
+["Pegasus",[[23.08,15.21],[23.06,28.08],[.22,15.18],[.14,29.09]],[[0,1],[1,3],[3,2],[2,0]]],
+["Perseus",[[3.41,49.86],[3.14,40.96],[3.72,47.79],[3.96,40.01]],[[1,0],[0,2],[2,3]]],
+["Auriga",[[5.28,46],[5.99,44.95],[5.99,37.21],[5.44,28.61],[4.95,33.17]],[[0,1],[1,2],[2,3],[3,4],[4,0]]],
+["Boötes",[[14.26,19.18],[14.75,27.07],[14.53,38.31],[15.03,40.39],[14.53,30.37]],[[0,1],[1,4],[4,2],[2,3]]],
+["Virgo",[[13.42,-11.16],[12.69,-1.45],[13.04,10.96],[11.84,1.76],[13.58,-.6],[12.93,3.4]],[[3,1],[1,0],[1,5],[5,2],[5,4]]],
+["Sagittarius",[[18.4,-34.38],[18.35,-29.83],[18.47,-25.42],[18.92,-26.3],[19.04,-29.88],[18.76,-26.99],[18.1,-30.42],[19.12,-27.67]],[[6,1],[1,2],[2,5],[5,3],[3,7],[7,4],[4,0],[0,6],[1,4]]],
+["Capricornus",[[21.78,-16.13],[20.35,-14.78],[20.3,-12.51],[21.67,-16.66],[20.77,-25.27],[20.86,-26.92]],[[2,1],[1,4],[4,5],[5,3],[3,0],[0,2]]],
+["Hercules",[[16.71,38.92],[16.69,31.6],[17,30.93],[17.25,36.81]],[[0,1],[1,2],[2,3],[3,0]]],
+["Libra",[[14.85,-16.04],[15.28,-9.38],[15.59,-14.79]],[[0,1],[1,2],[2,0]]],
+["Corvus",[[12.26,-17.54],[12.5,-16.52],[12.57,-23.4],[12.17,-22.62]],[[0,1],[1,2],[2,3],[3,0]]],
+["Aries",[[2.12,23.46],[1.91,20.81],[1.89,19.29]],[[0,1],[1,2]]],
+["Carina (Canopus)",[[6.4,-52.7]],[]],
+["Eridanus (Achernar)",[[1.63,-57.24]],[]],
+["Piscis Austrinus (Fomalhaut)",[[22.96,-29.62]],[]]
+];
+const $=id=>document.getElementById(id),cv=$('c'),ctx=cv.getContext('2d');
+let lat=0,lon=-new Date().getTimezoneOffset()/4,haveLoc=false,mode='manual',gotAbs=false;
+let maz=0,malt=35,tgt=null,cur=null,W=0,H=0,dpr=1,fovDeg=60;
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
+function resize(){dpr=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+$('fov').oninput=e=>{fovDeg=+e.target.value;$('fv').textContent=fovDeg+'°'};
+
+function setFromAngles(a,b,g){const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
+ tgt={d:[-(ca*sg+sa*sb*cg),-(sa*sg-ca*sb*cg),-cb*cg],u:[-sa*cb,ca*cb,sb],r:[ca*cg-sa*sb*sg,sa*cg+ca*sb*sg,-cb*sg]}}
+function onOri(e,abs){
+ if(abs)gotAbs=true;else if(gotAbs)return;
+ let a=e.alpha;
+ if(typeof e.webkitCompassHeading==='number')a=360-e.webkitCompassHeading;
+ if(a==null||e.beta==null||e.gamma==null)return;
+ mode='sensor';setFromAngles(a*D,e.beta*D,e.gamma*D)}
+function manualVecs(){const a=maz*D,l=malt*D;return{d:[Math.cos(l)*Math.sin(a),Math.cos(l)*Math.cos(a),Math.sin(l)],u:[-Math.sin(l)*Math.sin(a),-Math.sin(l)*Math.cos(a),Math.cos(l)],r:[Math.cos(a),-Math.sin(a),0]}}
+let drag=null;
+cv.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY]});
+addEventListener('pointerup',()=>drag=null);
+cv.addEventListener('pointermove',e=>{if(!drag||mode==='sensor')return;
+ const k=fovDeg/H;maz-=(e.clientX-drag[0])*k;malt=Math.max(-89,Math.min(89,malt+(e.clientY-drag[1])*k));drag=[e.clientX,e.clientY]});
+
+$('start').onclick=async()=>{
+ $('go').style.display='none';
+ try{if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')throw 0}}catch(e){}
+ addEventListener('deviceorientationabsolute',e=>onOri(e,true));
+ addEventListener('deviceorientation',e=>onOri(e,false));
+ if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>{lat=p.coords.latitude;lon=p.coords.longitude;haveLoc=true;note()},()=>note(),{timeout:8000});
+ await startCam();
+ setTimeout(note,2500);
+};
+let camFail=false,camErr='';
+const embedded=()=>{try{return window.top!==window.self}catch(e){return true}};
+async function startCam(){
+ camFail=false;camErr='';
+ try{
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw{name:'Unsupported'};
+  let s;
+  try{s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})}
+  catch(e){if(e&&e.name==='NotAllowedError')throw e;s=await navigator.mediaDevices.getUserMedia({video:true,audio:false})}
+  const v=$('v');v.srcObject=s;v.style.display='block';await v.play().catch(()=>{});
+ }catch(e){$('v').style.display='none';camFail=true;camErr=(e&&e.name)||'error'}
+ note();
+}
+$('cam').onclick=()=>{if(camFail&&embedded())window.open('https://claude.ai/artifact/Rvn1KonBD2EXtgkvPv2Rjc','_blank');else startCam()};
+function note(){const m=[];if(!haveLoc)m.push('Location unavailable, using an estimate. Allow location for accuracy.');
+ if(mode!=='sensor')m.push('No motion sensors detected: drag to look around.');
+ const b=$('cam');
+ if(camFail){m.push(embedded()?'Camera, compass and location are blocked in this preview. Try “Open in browser”; if still blocked, host the downloaded file on HTTPS.':'Camera blocked ('+camErr+'). Allow camera for this site in your browser settings, then tap Retry.');b.style.display='block';b.textContent=embedded()?'Open in browser':'Retry camera'}else b.style.display='none';
+ $('st').textContent=m.join(' ')}
+
+function frame(){
+ requestAnimationFrame(frame);
+ const t=tgt&&mode==='sensor'?tgt:manualVecs();
+ if(!cur)cur=JSON.parse(JSON.stringify(t));
+ else if(mode==='sensor'){for(const k of['d','u','r'])cur[k]=norm(cur[k].map((x,i)=>x+(t[k][i]-x)*.3))}
+ else cur=t;
+ const jd=Date.now()/864e5+2440587.5,gm=(280.46061837+360.98564736629*(jd-2451545))%360,lst=(gm+lon)*D;
+ const sl=Math.sin(lat*D),cl=Math.cos(lat*D),f=(H/2)/Math.tan(fovDeg*D/2);
+ const proj=v=>{const z=dot(v,cur.d);if(z<=.02)return null;return[W/2+f*dot(v,cur.r)/z,H/2-f*dot(v,cur.u)/z]};
+ ctx.clearRect(0,0,W,H);
+ ctx.font='600 14px system-ui,sans-serif';ctx.textAlign='center';
+ let best=null,bd=9;
+ const res=C.map(c=>{
+  const ev=c[1].map(([ra,de])=>{const h=lst-ra*15*D,d=de*D;return[-Math.cos(d)*Math.sin(h),Math.sin(d)*cl-Math.cos(d)*sl*Math.cos(h),Math.sin(d)*sl+Math.cos(d)*cl*Math.cos(h)]});
+  const pts=ev.concat(c[2].map(([i,j])=>norm(ev[i].map((x,k)=>x+ev[j][k]))));
+  let m=9;for(const p of pts){const a=Math.acos(Math.max(-1,Math.min(1,dot(p,cur.d))));if(a<m)m=a}
+  if(m<bd){bd=m;best=c}
+  return{c,ev}});
+ for(const{c,ev}of res){
+  const on=c===best&&bd<15*D,col=on?'#ffc857':'#5ad1ff';
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.globalAlpha=on?1:.7;ctx.lineWidth=on?2.5:1.5;
+  const P=ev.map(proj);
+  for(const[i,j]of c[2]){if(P[i]&&P[j]){ctx.beginPath();ctx.moveTo(...P[i]);ctx.lineTo(...P[j]);ctx.stroke()}}
+  for(const p of P)if(p){ctx.beginPath();ctx.arc(p[0],p[1],on?4:3,0,7);ctx.fill()}
+  const cen=proj(norm(ev.reduce((s,v)=>s.map((x,k)=>x+v[k]),[0,0,0])));
+  if(cen&&cen[0]>0&&cen[0]<W&&cen[1]>0&&cen[1]<H){ctx.globalAlpha=1;ctx.shadowColor='#000';ctx.shadowBlur=6;ctx.fillText(c[0],cen[0],cen[1]-14);ctx.shadowBlur=0}
+ }
+ ctx.globalAlpha=.6;ctx.strokeStyle='#fff';ctx.lineWidth=1;ctx.beginPath();ctx.arc(W/2,H/2,16,0,7);ctx.moveTo(W/2-24,H/2);ctx.lineTo(W/2-8,H/2);ctx.moveTo(W/2+8,H/2);ctx.lineTo(W/2+24,H/2);ctx.stroke();ctx.globalAlpha=1;
+ const alt=Math.asin(cur.d[2])/D,az=(Math.atan2(cur.d[0],cur.d[1])/D+360)%360;
+ if(alt<-5){$('name').textContent='Aim at the sky';$('sub').textContent='Pointing at the ground'}
+ else if(best&&bd<15*D){$('name').textContent=best[0];$('sub').textContent=`Alt ${alt.toFixed(0)}° · Az ${az.toFixed(0)}°`}
+ else{$('name').textContent='No constellation here';$('sub').textContent=`Alt ${alt.toFixed(0)}° · Az ${az.toFixed(0)}° · nearest: ${best?best[0]:'–'}`}
+}
+frame();
+</script></body></html>
